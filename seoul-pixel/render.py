@@ -5,10 +5,11 @@ from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from random import Random
+from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
 from github_data import fetch_activity, fetch_repositories, fetch_mail
 from postage import draw_mail, fit_text, storefront
-from readme_card import update_readme
+from readme_card import read_template, update_readme
 from stat_icons import glyph
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
@@ -80,6 +81,11 @@ def language_groups(totals):
     return ranked[:3] + [("Other", sum(size for _, size in ranked[3:]))]
 
 
+def percentage(size, total):
+    share = size * 100 / total
+    return "<0.1%" if share < .05 else f"{share:.1f}".removesuffix(".0") + "%"
+
+
 def language_panel(card, totals, small):
     draw = ImageDraw.Draw(card)
     groups = language_groups(totals)
@@ -101,8 +107,7 @@ def language_panel(card, totals, small):
         swatch.paste("#fff1cf", (0,0,32,26), motif_tile(rank))
         card.paste(swatch, (lx,ly))
         draw.text((lx+43,ly+5), fit_text(draw,name,small,181), font=small, fill=PAPER, anchor="lt")
-        share = size * 100 / total
-        percent = "<0.1%" if share < .05 else f"{share:.1f}".removesuffix(".0") + "%"
+        percent = percentage(size, total)
         draw.text((lx+303,ly+5), percent, font=small, fill=PAPER, anchor="rt")
 
 
@@ -191,9 +196,20 @@ def main():
                         help="choose a neighborhood or rotate by Seoul date with daily (default: seochon)")
     parser.add_argument("--output", type=Path, default=PROFILE)
     parser.add_argument("--readme", type=Path, help="refresh a marked block in this README")
+    parser.add_argument("--demo-date", metavar="YYYY-MM-DD", help="last day of the sample calendar")
     args = parser.parse_args()
+    demo_end = DEMO_END
+    if args.demo_date is not None:
+        if not args.demo:
+            parser.error("--demo-date requires --demo")
+        try:
+            demo_end = date.fromisoformat(args.demo_date)
+        except ValueError:
+            parser.error("use YYYY-MM-DD for --demo-date")
+        if demo_end.isoformat() != args.demo_date or demo_end < date(2019, 3, 1):
+            parser.error("use YYYY-MM-DD on or after the sample profile creation date (2019-03-01)")
     now = datetime.now(timezone.utc)
-    end = DEMO_END if args.demo else now.date()
+    end = demo_end if args.demo else now.date()
     start = end - timedelta(days=364)
     metric = "contributions"
     if args.demo:
@@ -229,17 +245,31 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     # Keep the output path stable for publish.sh, but label the actual neighborhood.
     dest = args.output / f"{args.theme}.png"
+    if args.readme:
+        if args.readme.resolve() == dest.resolve():
+            parser.error("README and image paths must differ")
+        read_template(args.readme)
     theme = args.theme
     if theme == "daily":
-        today = DEMO_END if args.demo else now.astimezone(ZoneInfo("Asia/Seoul")).date()
+        today = demo_end if args.demo else now.astimezone(ZoneInfo("Asia/Seoul")).date()
         theme = daily_theme(today)
     card = render(theme, days, languages, repo_stats, release, joined, end, args.demo,
                   login, feature, mail, metric)
-    card.save(dest, optimize=True)
+    # Keep an existing card intact if the encoder or disk fails mid-write.
+    with TemporaryDirectory(dir=args.output) as staging:
+        pending = Path(staging) / dest.name
+        card.save(pending, optimize=True)
+        pending.replace(dest)
     print(dest)
     if args.readme:
         count = sum(value[0] for value in days.values())
-        update_readme(args.readme, theme, login, count, feature, mail, release, args.demo, metric, dest)
+        groups = language_groups(languages)
+        total = sum(size for _, size in groups)
+        shares = ", ".join(f"{name} {percentage(size, total)}" for name, size in groups)
+        summary = (f"{repo_stats['repos']:,} repositories, {repo_stats['stars']:,} stars. "
+                   + (shares or "No language data") + ".")
+        update_readme(args.readme, theme, login, count, feature, mail, release, args.demo,
+                      metric, dest, summary=summary)
 
 
 if __name__ == "__main__":

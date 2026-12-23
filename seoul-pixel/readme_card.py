@@ -6,8 +6,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 MARKUP = re.compile(
-    r"^(?: {0,3}(?P<fence>`{3,}|~{3,})(?P<info>[^\r\n]*)"
-    r"|(?P<opening><!-- seoul-postcard:[a-z]+ -->)|<!-- /seoul-postcard -->)\r?$",
+    r"^ {0,3}(?:(?P<fence>`{3,}|~{3,})(?P<info>[^\r\n]*)"
+    r"|(?P<opening><!-- seoul-postcard:[a-z]+ -->)|<!-- /seoul-postcard -->)[ \t]*\r?$",
     re.MULTILINE,
 )
 
@@ -35,19 +35,30 @@ def link(label, url):
     return f'<a href="{html.escape(url, quote=True)}">{html.escape(label)}</a>'
 
 
-def update_readme(path, theme, login, count, feature, mail, release, demo, metric, image_path):
+def read_template(path):
     path = Path(path)
     original = ""
     if path.exists():
         with path.open(encoding="utf-8", newline="") as stream:
             original = stream.read()
+    # A UTF-8 signature precedes the first Markdown line, outside marker offsets.
+    signature = "\ufeff" if original.startswith("\ufeff") else ""
+    original = original[len(signature):]
     starts, ends = postcard_markers(original)
     if starts or ends:
         if len(starts) != 1 or len(ends) != 1 or starts[0].end() >= ends[0].start():
             raise ValueError("Expected one complete pair of Seoul postcard markers in the README.")
+    return signature, original, starts, ends
+
+
+def update_readme(path, theme, login, count, feature, mail, release, demo, metric, image_path, *, summary=""):
+    path = Path(path)
+    signature, original, starts, ends = read_template(path)
     unit = "public merged PRs" if metric == "merged" else "contributions"
     alt = (f"{theme.capitalize()}, Seoul. {login}: {count:,} {unit} in 365 days. "
            "Each lantern is a day. Woven bands show repository language shares.")
+    if summary:
+        alt += " " + summary
     if demo:
         alt = "DEMO. " + alt
     relative_image = quote(os.path.relpath(image_path, path.parent).replace(os.sep, "/"))
@@ -78,4 +89,4 @@ def update_readme(path, theme, login, count, feature, mail, release, demo, metri
         result = original + gap + card + newline
     if result != original:
         with path.open("w", encoding="utf-8", newline="") as stream:
-            stream.write(result)
+            stream.write(signature + result)

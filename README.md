@@ -104,3 +104,5 @@ The Seoul scenes and lantern sprite were created with OpenAI ImageGen. The idea 
 - Code and documentation are released under the [MIT License](LICENSE).
 - You may use the illustrations and generated postcards on your GitHub profile under the [artwork terms](ARTWORK.md).
 - The bundled Galmuri11 pixel font by Lee Minseo (quiple) uses the [SIL Open Font License 1.1](seoul-pixel/assets/OFL.md). [Galmuri project](https://github.com/quiple/galmuri)
+
+For a specific sample calendar, add `--demo --theme daily --demo-date 2026-12-19` to preview Namsan. Dates must be on or after 2019-03-01. Live runs always use the current date.

@@ -157,7 +157,7 @@ def public_repo_merges(full_name, login, start, token, latest_update=""):
             if item.get("merged_at") and author.casefold() == login.casefold():
                 latest_update = max(latest_update, item["updated_at"])
                 yield {
-                    "number": item["number"], "url": item["html_url"],
+                    "id": item.get("node_id"), "number": item["number"], "url": item["html_url"],
                     "mergedAt": item["merged_at"], "updatedAt": item["updated_at"],
                     "repository": {"name": full_name.split("/", 1)[1], "nameWithOwner": full_name},
                     "external": False,
@@ -171,7 +171,7 @@ def public_repo_merges(full_name, login, start, token, latest_update=""):
 
 
 def fetch_mail(login, token, start, end, public_repos, count_days=False):
-    """Combine public account and repository records, keyed by the canonical PR URL."""
+    """Combine public account and repository records, matching by URL or stable node ID."""
     records = {}
     cursor = None
     found_external = False
@@ -195,8 +195,14 @@ def fetch_mail(login, token, start, end, public_repos, count_days=False):
         # An external PR already wins the address slot over every owned-repository PR.
         latest_update = (start.isoformat() if found_external else
                          max((pull["updatedAt"] for pull in records.values()), default=""))
+        seen_ids = {pull["id"] for pull in records.values() if pull.get("id")}
         for full_name in public_repos:
             for pull in public_repo_merges(full_name, login, start, token, latest_update):
+                # The URL can change between requests when a repository moves.
+                if pull.get("id"):
+                    if pull["id"] in seen_ids:
+                        continue
+                    seen_ids.add(pull["id"])
                 records.setdefault(pull["url"], pull)
                 latest_update = max(latest_update, pull["updatedAt"])
     dated = Counter()

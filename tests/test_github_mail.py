@@ -45,3 +45,15 @@ class HistoricalMailTests(unittest.TestCase):
         self.assertEqual(mail["number"], 8)
         self.assertEqual(days, {date(2025, 3, 1): 1})
         self.assertEqual(calls, 2)
+
+    def test_repository_rename_does_not_double_count(self):
+        stamp = "2025-03-01T00:00:00Z"
+        item = dict(closed_pr(7, stamp, stamp), node_id="PR_7")
+        node = {"id": "PR_7", "number": 7, "mergedAt": stamp, "updatedAt": stamp,
+                "url": "https://github.com/octo/old/pull/7",
+                "repository": {"visibility": "PUBLIC", "owner": {"login": "octo"}}}
+        feed = {"user": {"pullRequests": {"nodes": [node], "pageInfo": {"hasNextPage": False}}}}
+        with patch("github_data.graphql", return_value=feed), patch("github_data.urlopen", return_value=api_page([item])):
+            _, days = fetch_mail("octo", "test", date(2025, 1, 1), date(2025, 12, 31),
+                                 ["octo/cards"], count_days=True)
+        self.assertEqual(days, {date(2025, 3, 1): 1})
