@@ -2,6 +2,8 @@
 import html
 import os
 import re
+import shutil
+from tempfile import TemporaryDirectory
 from pathlib import Path
 from urllib.parse import quote
 
@@ -88,5 +90,10 @@ def update_readme(path, theme, login, count, feature, mail, release, demo, metri
             gap = newline * 2
         result = original + gap + card + newline
     if result != original:
-        with path.open("w", encoding="utf-8", newline="") as stream:
-            stream.write(signature + result)
+        target = path.resolve()
+        with TemporaryDirectory(dir=target.parent) as directory:
+            pending = Path(directory) / target.name
+            pending.write_bytes((signature + result).encode("utf-8"))
+            if target.exists():
+                shutil.copymode(target, pending)
+            pending.replace(target)

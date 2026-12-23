@@ -17,6 +17,14 @@ class ReadmeCardTests(unittest.TestCase):
         update_readme(self.readme, "namsan", "demo", 0, None, None, None, True,
                       "contributions", self.readme.parent / "namsan.png")
 
+    def test_failed_replace_preserves_template(self):
+        from unittest.mock import patch
+        self.readme.write_text("Profile")
+        with patch.object(Path, "replace", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.refresh()
+        self.assertEqual(self.readme.read_text(), "Profile")
+        self.assertEqual(list(self.readme.parent.iterdir()), [self.readme])
+
     def test_padded_markers_refresh_without_duplicating_the_card(self):
         self.readme.write_bytes(
             b"Intro\r\n  <!-- seoul-postcard:jongno -->  \r\nold\r\n"

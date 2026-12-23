@@ -39,6 +39,23 @@ class DailyThemeTests(unittest.TestCase):
                 self.assertEqual(card.read_bytes(), b"previous card")
                 self.assertEqual(readme.read_text(), "<!-- seoul-postcard:namsan -->")
 
+    def test_schedule_crosses_year_boundary(self):
+        from io import StringIO
+        args = ["render", "--schedule", "--demo", "--demo-date", "2026-12-31"]
+        with patch.object(sys, "argv", args), patch("sys.stdout", new_callable=StringIO) as out:
+            render.main()
+        rows = [row.split() for row in out.getvalue().splitlines()]
+        self.assertEqual(rows[1][0], "2027-01-01")
+        self.assertCountEqual([row[1] for row in rows], render.THEMES)
+
+    def test_half_size_preview(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["render", "--demo", "--output", tmp, "--width", str(render.WIDTH // 2)]
+            with patch.object(sys, "argv", args):
+                render.main()
+            with render.Image.open(Path(tmp) / "seochon.png") as image:
+                self.assertEqual(image.size, (render.WIDTH // 2, 498))
+
     def test_failed_png_write_preserves_previous_card(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp)
