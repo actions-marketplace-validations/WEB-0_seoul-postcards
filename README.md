@@ -86,6 +86,14 @@ python seoul-pixel/render.py --demo --theme namsan --output preview
 
 Open `preview/namsan.png` to see the result. With `--demo --theme daily`, the fixed sample date always produces Gwanghwamun in `preview/daily.png`. To suggest a fix or a neighborhood, [open an issue](https://github.com/WEB-0/seoul-postcards/issues).
 
+To compare all five neighborhoods on the same sample date, generate a local gallery in one pass.
+
+```sh
+python seoul-pixel/render.py --demo --theme all --width 640 --output preview
+```
+
+This writes one PNG per neighborhood, such as `preview/yeouido.png`. Use a separate preview folder because files with those names will be replaced. The gallery works offline, accepts `--demo-date`, and cannot be combined with `--readme` or `--schedule`.
+
 ## Privacy and support
 
 WEB-0 maintains Seoul Postcards and is responsible for the action’s handling of your data, including its privacy, security, and integrity. The action runs in your workflow. It has no separate WEB-0 server, tracking pixel, or analytics service.

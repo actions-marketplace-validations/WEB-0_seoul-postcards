@@ -57,3 +57,20 @@ class HistoricalMailTests(unittest.TestCase):
             _, days = fetch_mail("octo", "test", date(2025, 1, 1), date(2025, 12, 31),
                                  ["octo/cards"], count_days=True)
         self.assertEqual(days, {date(2025, 3, 1): 1})
+
+    def test_one_merge_across_renamed_pages_keeps_the_newest_address(self):
+        def page(name, stamp, more):
+            node = {"id": "PR_7", "number": 7, "mergedAt": "2025-02-01T12:00:00Z",
+                    "updatedAt": stamp, "url": f"https://github.com/org/{name}/pull/7",
+                    "repository": {"visibility": "PUBLIC", "owner": {"login": "org"}}}
+            return {"user": {"pullRequests": {
+                "nodes": [node], "pageInfo": {"hasNextPage": more, "endCursor": name}
+            }}}
+
+        pages = [page("new", "2025-04-01T00:00:00Z", True),
+                 page("old", "2025-03-01T00:00:00Z", False)]
+        with patch("github_data.graphql", side_effect=pages):
+            mail, days = fetch_mail("octo", "test", date(2025, 1, 1), date(2025, 12, 31),
+                                    [], count_days=True)
+        self.assertEqual(days, {date(2025, 2, 1): 1})
+        self.assertEqual(mail["url"], "https://github.com/org/new/pull/7")

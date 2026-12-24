@@ -173,6 +173,7 @@ def public_repo_merges(full_name, login, start, token, latest_update=""):
 def fetch_mail(login, token, start, end, public_repos, count_days=False):
     """Combine public account and repository records, matching by URL or stable node ID."""
     records = {}
+    seen_ids = set()
     cursor = None
     found_external = False
     while True:
@@ -181,6 +182,12 @@ def fetch_mail(login, token, start, end, public_repos, count_days=False):
             repo = pull.get("repository")
             if not repo or repo["visibility"] != "PUBLIC" or not pull["mergedAt"]:
                 continue
+            # Newest updates arrive first. A rename between pages can give
+            # the same PR a second URL even within the GraphQL feed.
+            if pull["url"] in records or (pull.get("id") and pull["id"] in seen_ids):
+                continue
+            if pull.get("id"):
+                seen_ids.add(pull["id"])
             external = repo["owner"]["login"].casefold() != login.casefold()
             records[pull["url"]] = {**pull, "external": external}
             found_external = found_external or external
@@ -195,7 +202,6 @@ def fetch_mail(login, token, start, end, public_repos, count_days=False):
         # An external PR already wins the address slot over every owned-repository PR.
         latest_update = (start.isoformat() if found_external else
                          max((pull["updatedAt"] for pull in records.values()), default=""))
-        seen_ids = {pull["id"] for pull in records.values() if pull.get("id")}
         for full_name in public_repos:
             for pull in public_repo_merges(full_name, login, start, token, latest_update):
                 # The URL can change between requests when a repository moves.

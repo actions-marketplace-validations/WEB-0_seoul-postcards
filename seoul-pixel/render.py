@@ -192,8 +192,8 @@ def render(theme, days, languages, repo_stats, release, joined, end, demo, login
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="use clearly marked sample data")
-    parser.add_argument("--theme", choices=(*THEMES, "daily"), default="seochon",
-                        help="choose a neighborhood or rotate by Seoul date with daily (default: seochon)")
+    parser.add_argument("--theme", choices=(*THEMES, "daily", "all"), default="seochon",
+                        help="choose a neighborhood, daily rotation, or all for offline demos")
     parser.add_argument("--output", type=Path, default=PROFILE)
     parser.add_argument("--readme", type=Path, help="refresh a marked block in this README")
     parser.add_argument("--demo-date", metavar="YYYY-MM-DD", help="last day of the sample calendar")
@@ -201,6 +201,9 @@ def main():
     parser.add_argument("--schedule", nargs="?", type=int, const=len(THEMES), metavar="DAYS",
                         help="preview 1 to 366 days without rendering (default: one rotation)")
     args = parser.parse_args()
+    if args.theme == "all":
+        if not args.demo or args.readme or args.schedule is not None:
+            parser.error("--theme all requires --demo and cannot update a README or print a schedule")
     if args.width is not None and not 320 <= args.width <= WIDTH:
         parser.error(f"--width must be between 320 and {WIDTH}")
     demo_end = DEMO_END
@@ -268,17 +271,23 @@ def main():
     if theme == "daily":
         today = demo_end if args.demo else now.astimezone(ZoneInfo("Asia/Seoul")).date()
         theme = daily_theme(today)
-    card = render(theme, days, languages, repo_stats, release, joined, end, args.demo,
-                  login, feature, mail, metric)
-    if args.width and args.width != WIDTH:
-        height = round(card.height * args.width / card.width)
-        card = card.resize((args.width, height), Image.Resampling.LANCZOS)
-    # Keep an existing card intact if the encoder or disk fails mid-write.
+    scenes = THEMES if args.theme == "all" else (theme,)
+    # Finish encoding all scenes before replacing any of the existing previews.
     with TemporaryDirectory(dir=args.output) as staging:
-        pending = Path(staging) / dest.name
-        card.save(pending, optimize=True)
-        pending.replace(dest)
-    print(dest)
+        previews = []
+        for scene in scenes:
+            card = render(scene, days, languages, repo_stats, release, joined, end, args.demo,
+                          login, feature, mail, metric)
+            if args.width and args.width != WIDTH:
+                height = round(card.height * args.width / card.width)
+                card = card.resize((args.width, height), Image.Resampling.LANCZOS)
+            target = args.output / f"{scene}.png" if args.theme == "all" else dest
+            pending = Path(staging) / target.name
+            card.save(pending, optimize=True)
+            previews.append((pending, target))
+        for pending, target in previews:
+            pending.replace(target)
+            print(target)
     if args.readme:
         count = sum(value[0] for value in days.values())
         groups = language_groups(languages)
