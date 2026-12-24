@@ -17,7 +17,9 @@ MARKUP = re.compile(
 def postcard_markers(text):
     starts, ends = [], []
     fence = ""
-    for match in MARKUP.finditer(text):
+    # A lone CR is also a Markdown line break. Keep offsets identical
+    # so the untouched parts of the original file stay byte-for-byte intact.
+    for match in MARKUP.finditer(re.sub(r"\r(?!\n)", "\n", text)):
         run = match["fence"]
         if run is None:
             if not fence:
@@ -78,7 +80,8 @@ def update_readme(path, theme, login, count, feature, mail, release, demo, metri
     body = [image]
     if links:
         body += ["", " · ".join(links)]
-    newline = "\r\n" if "\r\n" in original else "\n"
+    first_break = re.search(r"\r\n|[\r\n]", original)
+    newline = first_break[0] if first_break else "\n"
     card = newline.join([f"<!-- seoul-postcard:{theme} -->", "", *body, "", "<!-- /seoul-postcard -->"])
     if starts:
         if ends[0][0].endswith("\r"):

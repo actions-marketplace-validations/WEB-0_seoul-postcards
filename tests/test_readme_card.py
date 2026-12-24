@@ -87,3 +87,17 @@ class ReadmeCardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "fenced code block"):
             self.refresh()
         self.assertEqual(self.readme.read_text(), original)
+
+class LegacyBreakTests(unittest.TestCase):
+    def test_refresh_cr_only_template_twice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'README.md'
+            path.write_bytes(b'Intro\r<!-- seoul-postcard:jongno -->\rold\r<!-- /seoul-postcard -->\rEnd')
+            for _ in range(2):
+                update_readme(path, 'namsan', 'demo', 0, None, None, None, True,
+                              'contributions', path.parent / 'namsan.png')
+                data = path.read_bytes()
+                self.assertNotIn(b'\n', data)
+                self.assertNotIn(b'old', data)
+                self.assertEqual(data.count(b'<!-- seoul-postcard:'), 1)
+                self.assertTrue(data.endswith(b'-->\rEnd'))

@@ -198,7 +198,8 @@ def main():
     parser.add_argument("--readme", type=Path, help="refresh a marked block in this README")
     parser.add_argument("--demo-date", metavar="YYYY-MM-DD", help="last day of the sample calendar")
     parser.add_argument("--width", type=int, help="output width in pixels (320 to native width)")
-    parser.add_argument("--schedule", action="store_true", help="list a full rotation without rendering")
+    parser.add_argument("--schedule", nargs="?", type=int, const=len(THEMES), metavar="DAYS",
+                        help="preview 1 to 366 days without rendering (default: one rotation)")
     args = parser.parse_args()
     if args.width is not None and not 320 <= args.width <= WIDTH:
         parser.error(f"--width must be between 320 and {WIDTH}")
@@ -214,11 +215,13 @@ def main():
             parser.error("use YYYY-MM-DD on or after the sample profile creation date (2019-03-01)")
     now = datetime.now(timezone.utc)
     end = demo_end if args.demo else now.date()
-    if args.schedule:
+    if args.schedule is not None:
+        if not 1 <= args.schedule <= 366:
+            parser.error("--schedule requires 1 to 366 days")
         first = demo_end if args.demo else now.astimezone(ZoneInfo("Asia/Seoul")).date()
-        if first > date.max - timedelta(days=len(THEMES) - 1):
+        if first > date.max - timedelta(days=args.schedule - 1):
             parser.error("schedule exceeds the supported date range")
-        for offset in range(len(THEMES)):
+        for offset in range(args.schedule):
             day = first + timedelta(days=offset)
             print(day.isoformat(), daily_theme(day))
         return

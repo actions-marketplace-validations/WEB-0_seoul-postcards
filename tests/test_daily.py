@@ -48,6 +48,20 @@ class DailyThemeTests(unittest.TestCase):
         self.assertEqual(rows[1][0], "2027-01-01")
         self.assertCountEqual([row[1] for row in rows], render.THEMES)
 
+    def test_schedule_length_and_limits(self):
+        from io import StringIO
+        args = ["render", "--demo", "--demo-date", "2028-02-28", "--schedule"]
+        with patch.object(sys, "argv", args + ["7"]), patch("sys.stdout", new_callable=StringIO) as out:
+            render.main()
+        rows = out.getvalue().splitlines()
+        self.assertEqual(len(rows), 7)
+        self.assertTrue(rows[1].startswith("2028-02-29 "))
+        self.assertTrue(rows[-1].startswith("2028-03-05 "))
+        for length in ("0", "-1", "367"):
+            with patch.object(sys, "argv", args + [length]), self.assertRaises(SystemExit) as err:
+                render.main()
+            self.assertEqual(err.exception.code, 2)
+
     def test_half_size_preview(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = ["render", "--demo", "--output", tmp, "--width", str(render.WIDTH // 2)]

@@ -109,4 +109,4 @@ For a specific sample calendar, add `--demo --theme daily --demo-date 2026-12-19
 
 Pass `--width 640` to the local renderer for a smaller PNG. The aspect ratio is preserved. Omit this option for native resolution.
 
-Run `python seoul-pixel/render.py --schedule` to see the next five scenes starting today in Seoul. Add `--demo --demo-date 2026-12-31` for a specific start date. This command makes no GitHub requests and writes no files.
+Run `python seoul-pixel/render.py --schedule` to see the next five scenes starting today in Seoul. Use `--schedule 14` to plan two weeks, or specify any length from 1 to 366 days. Add `--demo --demo-date 2026-12-31` for a specific start date. This command makes no GitHub requests and writes no files.
