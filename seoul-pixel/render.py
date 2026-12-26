@@ -1,6 +1,8 @@
 """Render a GitHub contribution calendar below each Seoul pixel-art scene."""
 import argparse
+import csv
 import os
+import shutil
 from datetime import date, datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -19,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ASSETS = HERE / "assets"
 PROFILE = HERE.parent / "profile"
 DEMO_END = date(2026, 12, 6)  # Sample year used by the postcards in examples/.
+DEMO_JOINED = date(2019, 3, 1)
 WIDTH, SCENE_HEIGHT = 1248, 416
 INK, PAPER, MUTED = "#17192e", "#fff0d9", "#bbc0d3"
 THEMES = {
@@ -38,6 +41,9 @@ def sample_days(start):
     days = {}
     for i in range(365):
         day = start + timedelta(days=i)
+        if day < DEMO_JOINED:
+            days[day] = 0, 0
+            continue
         weights = (3, 2, 3, 3, 3) if day.weekday() >= 5 else (1, 2, 3, 5, 6)
         level = random.choices(range(5), weights=weights)[0]
         count = random.choice(((0,), (1, 2), (3, 4), (5, 6, 7), (8, 9, 10))[level])
@@ -121,6 +127,10 @@ def draw_stat(card, x, key, value, small, number_font):
     draw.text((x+33,465),"Merged PRs" if key == "merged" else key.capitalize(),font=small,fill=MUTED,anchor="lt")
 
 
+def calendar_totals(days):
+    return sum(n for n, _ in days.values()), sum(n > 0 for n, _ in days.values())
+
+
 def render(theme, days, languages, repo_stats, release, joined, end, demo, login, feature, mail, metric):
     start = end - timedelta(days=364)
     sunday = start - timedelta(days=(start.weekday() + 1) % 7)
@@ -143,8 +153,7 @@ def render(theme, days, languages, repo_stats, release, joined, end, demo, login
     city_x = 85 + round(draw.textlength(name, font=big))
     draw.text((city_x,441),"· Seoul",font=small,fill=MUTED,anchor="lt")
     draw.text((72,466),f"@{login}  ·  Since {joined[:4]}",font=small,fill=MUTED,anchor="lt")
-    count = sum(value[0] for value in days.values())
-    active = sum(value[0] > 0 for value in days.values())
+    count, active = calendar_totals(days)
     for x,key,value in [(600,"repos",repo_stats["repos"]), (807,"stars",repo_stats["stars"]),
                         (1013,metric,count)]:
         draw_stat(card,x,key,value,small,medium)
@@ -152,13 +161,13 @@ def render(theme, days, languages, repo_stats, release, joined, end, demo, login
     # Each calendar column starts on Sunday.
     left, pitch = 48, 22
     first_row, row_gap = 517, 29
-    for row in range(7):
-        for col in range((end - sunday).days // 7 + 1):
-            day = sunday + timedelta(days=7 * col + row)
-            if day in days:
-                x = left + 8 + col * pitch
-                lamp = lamps[days[day][1]]
-                card.paste(lamp, (x, first_row + row * row_gap), lamp)
+    # Iterate actual dates only. The final week can extend past date.max.
+    for day, (_, level) in days.items():
+        if start <= day <= end:
+            col, row = divmod((day - sunday).days, 7)
+            x = left + 8 + col * pitch
+            lamp = lamps[level]
+            card.paste(lamp, (x, first_row + row * row_gap), lamp)
     for row, label in ((1, "Mon"), (3, "Wed"), (5, "Fri")):
         draw.text((44, first_row + row * row_gap + 12), label, anchor="rm", font=small, fill=MUTED)
 
@@ -189,6 +198,46 @@ def render(theme, days, languages, repo_stats, release, joined, end, demo, login
     return card
 
 
+def write_calendar(path, start, days, metric, demo):
+    """Use the same 365 UTC days and fallback metric as the rendered card."""
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        label = "merged_prs" if metric == "merged" else "contributions"
+        writer.writerow(["date_utc", "demo_" + label if demo else label])
+        for offset in range(365):
+            day = start + timedelta(days=offset)
+            writer.writerow([day.isoformat(), days.get(day, (0, 0))[0]])
+
+
+def publish_previews(previews):
+    """Restore previous outputs if replacing a later PNG or CSV fails."""
+    if len(previews) == 1:
+        pending, target = previews[0]
+        pending.replace(target)
+        return
+    backups = {}
+    # Back up in the staging directory before changing any published file.
+    for pending, target in previews:
+        if target.is_symlink() or target.exists():
+            if not target.is_symlink() and not target.is_file():
+                raise OSError(f"Expected an output file at {target}")
+            backup = pending.with_suffix(".previous")
+            shutil.copy2(target, backup, follow_symlinks=False)
+            backups[target] = backup
+    published = []
+    try:
+        for pending, target in previews:
+            pending.replace(target)
+            published.append(target)
+    except OSError:
+        for target in reversed(published):
+            if target in backups:
+                backups[target].replace(target)
+            else:
+                target.unlink()
+        raise
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--demo", action="store_true", help="use clearly marked sample data")
@@ -197,10 +246,18 @@ def main():
     parser.add_argument("--output", type=Path, default=PROFILE)
     parser.add_argument("--readme", type=Path, help="refresh a marked block in this README")
     parser.add_argument("--demo-date", metavar="YYYY-MM-DD", help="last day of the sample calendar")
+    parser.add_argument("--calendar-csv", action="store_true",
+                        help="also save the underlying daily counts in calendar.csv")
     parser.add_argument("--width", type=int, help="output width in pixels (320 to native width)")
     parser.add_argument("--schedule", nargs="?", type=int, const=len(THEMES), metavar="DAYS",
                         help="preview 1 to 366 days without rendering (default: one rotation)")
     args = parser.parse_args()
+    calendar = args.output / "calendar.csv"
+    if args.calendar_csv:
+        if args.schedule is not None:
+            parser.error("--calendar-csv cannot be used with --schedule")
+        if args.readme and args.readme.resolve() == calendar.resolve():
+            parser.error("README and calendar paths must differ")
     if args.theme == "all":
         if not args.demo or args.readme or args.schedule is not None:
             parser.error("--theme all requires --demo and cannot update a README or print a schedule")
@@ -214,7 +271,7 @@ def main():
             demo_end = date.fromisoformat(args.demo_date)
         except ValueError:
             parser.error("use YYYY-MM-DD for --demo-date")
-        if demo_end.isoformat() != args.demo_date or demo_end < date(2019, 3, 1):
+        if demo_end.isoformat() != args.demo_date or demo_end < DEMO_JOINED:
             parser.error("use YYYY-MM-DD on or after the sample profile creation date (2019-03-01)")
     now = datetime.now(timezone.utc)
     end = demo_end if args.demo else now.date()
@@ -237,10 +294,10 @@ def main():
         login = "demo"
         feature = {"name": "lantern-atlas", "nameWithOwner":"demo/lantern-atlas"}
         release = {"name":"lantern-atlas", "tagName":"v1.4.0",
-                   "publishedAt":(end - timedelta(days=8)).isoformat()}
-        mail = {"number":42,"external":True,"mergedAt":(end - timedelta(days=3)).isoformat(),
+                   "publishedAt":max(DEMO_JOINED, end - timedelta(days=8)).isoformat()}
+        mail = {"number":42,"external":True,"mergedAt":max(DEMO_JOINED, end - timedelta(days=3)).isoformat(),
                 "repository":{"name":"pixel-garden","nameWithOwner":"demo-studio/pixel-garden"}}
-        joined = "2019-03-01"
+        joined = DEMO_JOINED.isoformat()
     else:
         login, token = os.getenv("GITHUB_REPOSITORY_OWNER"), os.getenv("GITHUB_TOKEN")
         if not login or not token:
@@ -285,15 +342,20 @@ def main():
             pending = Path(staging) / target.name
             card.save(pending, optimize=True)
             previews.append((pending, target))
-        for pending, target in previews:
-            pending.replace(target)
+        if args.calendar_csv:
+            pending = Path(staging) / calendar.name
+            write_calendar(pending, start, days, metric, args.demo)
+            previews.append((pending, calendar))
+        publish_previews(previews)
+        for _, target in previews:
             print(target)
     if args.readme:
-        count = sum(value[0] for value in days.values())
+        count, active = calendar_totals(days)
         groups = language_groups(languages)
         total = sum(size for _, size in groups)
         shares = ", ".join(f"{name} {percentage(size, total)}" for name, size in groups)
-        summary = (f"{repo_stats['repos']:,} repositories, {repo_stats['stars']:,} stars. "
+        summary = (f"{start} to {end} UTC. Active days: {active} of 365. "
+                   f"{repo_stats['repos']:,} repositories, {repo_stats['stars']:,} stars. "
                    + (shares or "No language data") + ".")
         update_readme(args.readme, theme, login, count, feature, mail, release, args.demo,
                       metric, dest, summary=summary)

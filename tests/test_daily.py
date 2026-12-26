@@ -113,6 +113,45 @@ class DailyThemeTests(unittest.TestCase):
                     self.assertIn(f"<!-- seoul-postcard:{name.lower()} -->", text)
                     self.assertIn(f'alt="{name}, Seoul.', text)
                     self.assertIn('7 repositories, 21 stars', text)
+                    self.assertIn('2025-12-19 to 2026-12-18 UTC. Active days: 0 of 365.', text)
                     self.assertIn('C++ 75%, R&amp;D 25%', text)
                     self.assertIn('src="./daily.png"', text)
                     self.assertEqual(list(output.glob("*.png")), [output / "daily.png"])
+
+    def test_first_demo_day_has_no_history_before_joining(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(render, "render") as draw:
+            args = ["render", "--demo", "--demo-date", "2019-03-01", "--output", tmp]
+            draw.return_value.save.side_effect = lambda path, **kw: Path(path).touch()
+            with patch.object(sys, "argv", args):
+                render.main()
+            _, days, _, _, release, joined, _, _, _, _, mail, _ = draw.call_args.args
+            self.assertEqual(len(days), 365)
+            self.assertTrue(all(days[d] == (0, 0) for d in days if d.isoformat() < joined))
+            self.assertEqual(release["publishedAt"], joined)
+            self.assertEqual(mail["mergedAt"], joined)
+
+    def test_last_supported_day_renders_a_partial_week(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = ["render", "--demo", "--demo-date", date.max.isoformat(), "--output", tmp]
+            with patch.object(sys, "argv", args):
+                render.main()
+            with render.Image.open(Path(tmp) / "seochon.png") as image:
+                image.verify()
+
+    def test_accessible_summary_follows_the_merged_calendar(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            readme = Path(tmp) / "README.md"
+            args = ["render", "--output", tmp, "--readme", str(readme)]
+            counts = {date(2024, 2, 28): 4, date(2024, 2, 29): 2}
+            from collections import Counter
+            with (patch.object(sys, "argv", args),
+                  patch.dict(os.environ, GITHUB_REPOSITORY_OWNER="octo", GITHUB_TOKEN="mock"),
+                  patch.object(render, "datetime") as clock,
+                  patch.object(render, "fetch_activity", return_value=({}, "2020-01-01", None)),
+                  patch.object(render, "fetch_repositories", return_value=({}, {"repos": 1, "stars": 0}, None, None, [])),
+                  patch.object(render, "fetch_mail", return_value=(None, Counter(counts)))):
+                clock.now.return_value = datetime(2024, 2, 29, 19, tzinfo=timezone.utc)
+                render.main()
+            text = readme.read_text()
+            self.assertIn("6 public merged PRs", text)
+            self.assertIn("2023-03-02 to 2024-02-29 UTC. Active days: 2 of 365.", text)
