@@ -2,6 +2,7 @@ import contextlib
 import csv
 from datetime import date
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +14,44 @@ import render
 
 
 class GalleryTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "requires POSIX permission bits")
+    def test_refresh_preserves_each_output_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "seochon.png"
+            table = Path(tmp) / "calendar.csv"
+            card.write_bytes(b"old card")
+            table.write_bytes(b"old table")
+            card.chmod(0o600)
+            table.chmod(0o640)
+            flags = ["render", "--demo", "--output", tmp]
+            with patch.object(sys, "argv", flags):
+                render.main()
+            self.assertEqual(card.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(table.read_bytes(), b"old table")
+            card.chmod(0o604)
+            with patch.object(sys, "argv", flags + ["--theme", "all", "--calendar-csv"]):
+                render.main()
+            self.assertEqual(card.stat().st_mode & 0o777, 0o604)
+            self.assertEqual(table.stat().st_mode & 0o777, 0o640)
+            self.assertTrue(table.read_text().startswith("date_utc,"))
+
+    @unittest.skipUnless(os.name == "posix", "requires symbolic links and mode bits")
+    def test_output_link_is_replaced_without_touching_its_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "prior.png"
+            target.write_bytes(b"original")
+            target.chmod(0o600)
+            link = Path(tmp) / "daily.png"
+            link.symlink_to(target)
+            pending = Path(tmp) / "stage"
+            pending.write_bytes(b"card")
+            pending.chmod(0o644)
+            render.publish_previews([(pending, link)])
+            self.assertFalse(link.is_symlink())
+            self.assertEqual(link.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(target.read_bytes(), b"original")
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+
     def test_calendar_matches_demo_including_leap_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             flags = ["render", "--demo", "--demo-date", "2024-02-29", "--calendar-csv", "--output", tmp]
