@@ -211,6 +211,11 @@ def write_calendar(path, start, days, metric, demo):
 
 def publish_previews(previews):
     """Restore previous outputs if replacing a later PNG or CSV fails."""
+    # A staged file inherits the current umask, not the previous output's
+    # permissions. Set its mode before publication, including single-card runs.
+    for pending, target in previews:
+        if not target.is_symlink() and target.is_file():
+            pending.chmod(target.stat().st_mode & 0o777)
     if len(previews) == 1:
         pending, target = previews[0]
         pending.replace(target)
